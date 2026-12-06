@@ -1,0 +1,8 @@
+# ToDo
+
+- [x] Public service discovery — Visitors can search services by need and city; browse the service categories; compare provider name, service, price in PKR, city/area, rating and availability; and open a relevant booking flow.
+- [x] Customer booking and tracking — An authenticated customer can choose a provider/service, appointment date and time, enter service address and job details, review the price and cash-after-service option, submit a booking, then see pending/accepted/rejected/completed status and payment status.
+- [x] Provider application and job management — A signed-in applicant can submit service, city, experience and contact details; the application remains pending until reviewed. An approved provider can see assigned requests and respond to/manage jobs tied to their provider account.
+- [x] Protected administration — The admin dashboard is available only to server-authorized admins and allows accepting or rejecting provider applications and booking requests, managing service listing visibility, and reviewing payment method/status.
+- [x] Payment-state handling — Cash after service is selectable and tracked as due/paid when job completion is recorded; an online payment option is shown as unavailable until Stripe is connected, without collecting card information or claiming an online payment succeeded.
+- [x] Responsive marketplace design — The reference's home-services marketplace is upgraded with polished desktop/mobile layouts, clear trust signals, accessible form feedback, usable navigation, visible empty/loading/error states and coherent role dashboards.

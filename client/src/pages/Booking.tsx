@@ -1,0 +1,33 @@
+import { useMemo, useState } from "react";
+import { useLocation, useParams } from "wouter";
+import { ArrowLeft, BadgeCheck, CalendarDays, Check, Clock3, CreditCard, LockKeyhole, MapPin, ShieldCheck, Star } from "lucide-react";
+import { toast } from "sonner";
+import { SiteLayout } from "@/components/SiteLayout";
+import { trpc } from "@/lib/trpc";
+import { startLogin } from "@/const";
+import { money, starterServices } from "@shared/catalog";
+
+export default function Booking() {
+  const params = useParams<{ key: string }>();
+  const [, setLocation] = useLocation();
+  const { data: services, isLoading } = trpc.marketplace.listings.useQuery();
+  const { data: user } = trpc.auth.me.useQuery();
+  const service: any = useMemo(() => [...(services || []), ...starterServices].find((item: any) => (item.serviceKey || item.id) === params.key), [services, params.key]);
+  const [dateTime, setDateTime] = useState("");
+  const [address, setAddress] = useState("");
+  const [notes, setNotes] = useState("");
+  const createBooking = trpc.marketplace.createBooking.useMutation({
+    onSuccess: booking => { toast.success(`Booking ${booking.reference} is requested`); setLocation("/dashboard?booked=1"); },
+    onError: error => toast.error(error.message || "We couldn't place that booking. Please try again."),
+  });
+  const minDate = new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 16);
+  if (isLoading && !service) return <SiteLayout><div className="loading-state page-section">Loading service details…</div></SiteLayout>;
+  if (!service) return <SiteLayout><div className="empty-state page-section"><h2>That service isn't available</h2><p>Try browsing our other trusted local professionals.</p><button className="button button-dark" onClick={() => setLocation("/services")}>Browse services</button></div></SiteLayout>;
+  const submit = (event: React.FormEvent) => { event.preventDefault(); if (!user) { toast.info("Sign in to confirm your booking."); startLogin(); return; } createBooking.mutate({ serviceKey: params.key, scheduledFor: dateTime, address, notes, paymentMethod: "cash" }); };
+  return <SiteLayout><div className="booking-page page-section"><button className="back-link" onClick={() => setLocation("/services")}><ArrowLeft size={16} /> Back to services</button><div className="booking-layout"><div className="booking-main"><div className="eyebrow eyebrow-muted">Almost there</div><h1>Let's get this <em>sorted.</em></h1><p className="booking-intro">A few details and we’ll send your request to {service.provider}.</p>
+      <form className="booking-form" onSubmit={submit}><div className="form-section"><div className="form-section-title"><span className="form-step">1</span><div><h2>When works for you?</h2><p>Pick a day and time that suits your schedule.</p></div></div><label className="field-label">Preferred date & time<input className="form-input" type="datetime-local" required min={minDate} value={dateTime} onChange={e => setDateTime(e.target.value)} /></label><div className="helper-note"><CalendarDays size={15} /> Your pro will confirm the time before the booking is final.</div></div>
+        <div className="form-section"><div className="form-section-title"><span className="form-step">2</span><div><h2>Where should they go?</h2><p>Share the address where the work needs doing.</p></div></div><label className="field-label">Service address<textarea className="form-input form-textarea" required minLength={8} maxLength={1000} placeholder="House / apartment, street, area and a helpful landmark" value={address} onChange={e => setAddress(e.target.value)} /></label><label className="field-label">Anything helpful to know? <span className="optional">Optional</span><textarea className="form-input form-textarea notes-area" maxLength={2000} placeholder="Tell your pro about the job, access or parking…" value={notes} onChange={e => setNotes(e.target.value)} /></label></div>
+        <div className="form-section payment-section"><div className="form-section-title"><span className="form-step">3</span><div><h2>How would you like to pay?</h2><p>No payment is taken at booking.</p></div></div><label className="payment-option selected"><span className="radio-dot" /><span className="payment-option-icon cash-icon">Rs</span><span className="payment-option-copy"><b>Cash after the job</b><small>Pay your pro directly once you're happy with the work.</small></span><span className="payment-option-tag">Available</span></label><div className="payment-option payment-disabled"><span className="radio-dot" /><span className="payment-option-icon"><CreditCard size={19} /></span><span className="payment-option-copy"><b>Pay online</b><small>Card and wallet checkout aren't connected yet.</small></span><span className="coming-soon">Coming soon</span></div><div className="helper-note"><LockKeyhole size={14} /> No card details needed. Your payment stays between you and your pro.</div></div>
+        <button className="button button-dark booking-submit" type="submit" disabled={createBooking.isPending}>{createBooking.isPending ? "Sending request…" : user ? "Request this booking" : "Sign in & continue"}<ArrowLeft size={16} className="submit-arrow" /></button><p className="form-terms">By requesting, you agree to our booking terms. Your pro will confirm before the appointment is final.</p>
+      </form></div><aside className="booking-aside"><div className="booking-summary"><div className="summary-label">YOUR SERVICE</div><div className="summary-image"><img src={`https://images.unsplash.com/${service.image || "photo-1581578731548-c64695cc6952"}?auto=format&fit=crop&w=800&q=80`} alt="" /></div><span className="service-category summary-category">{service.category}</span><h3>{service.title}</h3><div className="provider-summary"><span className="mini-avatar">{service.provider.slice(0, 1)}</span><span>{service.provider}</span><BadgeCheck size={15} className="verified-icon" /><span className="rating summary-rating"><Star size={13} fill="currentColor" /> {service.rating}</span></div><div className="summary-detail"><Clock3 size={15} /> About {service.duration}</div><div className="summary-detail"><MapPin size={15} /> {service.city}</div><div className="summary-divider" /><div className="price-row"><span>Service price</span><b>{money(service.price)}</b></div><div className="price-row"><span>Sahulat booking fee</span><b>Rs 0</b></div><div className="summary-total"><span>Total to your pro</span><b>{money(service.price)}</b></div><div className="summary-safe"><ShieldCheck size={16} /><span><b>Peace of mind.</b> You’ll only pay once the job is done.</span></div></div></aside></div></div></SiteLayout>;
+}

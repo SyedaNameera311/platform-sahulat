@@ -1,25 +1,33 @@
-import { Button } from "@/components/ui/button";
-import { Loader2 } from "lucide-react";
-import { Streamdown } from 'streamdown';
+import { useState } from "react";
+import { useLocation, Link } from "wouter";
+import { ArrowRight, BadgeCheck, Check, ChevronRight, Clock3, Droplet, Hammer, Heart, MapPin, Paintbrush, Search, ShieldCheck, Sparkles, Star, Wind, Wrench, Zap } from "lucide-react";
+import { SiteLayout } from "@/components/SiteLayout";
+import { ServiceCard } from "@/components/ServiceCard";
+import { trpc } from "@/lib/trpc";
+import { categories, starterServices } from "@shared/catalog";
 
-/**
- * All content in this page are only for example, replace with your own feature implementation
- * When building pages, remember your instructions in Frontend Workflow, Frontend Best Practices, Design Guide and Common Pitfalls
- */
+const iconByName: Record<string, React.ElementType> = { sparkles: Sparkles, droplet: Droplet, zap: Zap, wind: Wind, heart: Heart, paintbrush: Paintbrush, wrench: Wrench, hammer: Hammer };
+
 export default function Home() {
-  // If theme is switchable in App.tsx, we can implement theme toggling like this:
-  // const { theme, toggleTheme } = useTheme();
-
-  return (
-    <div className="min-h-screen flex flex-col">
-      <main>
-        {/* Example: lucide-react for icons */}
-        <Loader2 className="animate-spin" />
-        Example Page
-        {/* Example: Streamdown for markdown rendering */}
-        <Streamdown>Any **markdown** content</Streamdown>
-        <Button variant="default">Example Button</Button>
-      </main>
-    </div>
-  );
+  const [, setLocation] = useLocation();
+  const [term, setTerm] = useState("");
+  const [city, setCity] = useState("Karachi");
+  const { data: listings } = trpc.marketplace.listings.useQuery();
+  const serviceList = listings?.length ? listings : starterServices;
+  const search = (e: React.FormEvent) => { e.preventDefault(); const params = new URLSearchParams(); if (term) params.set("q", term); if (city) params.set("city", city); setLocation(`/services?${params.toString()}`); };
+  return <SiteLayout>
+    <section className="hero-section"><div className="hero-inner">
+      <div className="hero-copy"><div className="eyebrow"><span className="eyebrow-spark">✳</span> A better way to get things done</div><h1>A good fix starts<br />with a <em>good pro.</em></h1><p className="hero-description">The local people who make your home feel more like yours. Vetted, trusted, and ready when you are.</p>
+        <div className="hero-trust-line"><span><Check size={15} /> Verified professionals</span><span><Check size={15} /> Upfront prices</span><span><Check size={15} /> Pay when it's done</span></div>
+        <form className="hero-search" onSubmit={search}><label className="search-service"><span className="search-label">WHAT DO YOU NEED?</span><span className="search-input-wrap"><Search size={19} /><input value={term} onChange={e => setTerm(e.target.value)} placeholder="Try ‘plumber’ or ‘deep clean’" /></span></label><span className="search-divider" /><label className="search-city"><span className="search-label">YOUR CITY</span><span className="search-input-wrap"><MapPin size={18} /><select value={city} onChange={e => setCity(e.target.value)}><option>Karachi</option><option>Lahore</option><option>Islamabad</option></select></span></label><button className="button button-dark search-submit" type="submit">Find a pro <ArrowRight size={17} /></button></form>
+        <div className="hero-proof"><div className="proof-avatars"><span>SA</span><span>AK</span><span>MR</span><span>+</span></div><div><span className="proof-stars"><Star size={12} fill="currentColor" /><Star size={12} fill="currentColor" /><Star size={12} fill="currentColor" /><Star size={12} fill="currentColor" /><Star size={12} fill="currentColor" /></span><b>2,400+ happy homes</b> and counting</div></div>
+      </div>
+      <div className="hero-art"><div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" /><div className="hero-image-card"><div className="hero-image-label"><span className="hero-image-icon"><Sparkles size={18} /></span><span><b>Small jobs. Big relief.</b><small>Trusted local help, sorted.</small></span></div><div className="hero-house"><div className="house-roof" /><div className="house-body"><span className="window window-one" /><span className="window window-two" /><span className="house-door" /></div><div className="house-ground" /></div><div className="hero-floating-tag tag-verified"><BadgeCheck size={17} /> Verified & ready</div><div className="hero-floating-tag tag-time"><Clock3 size={15} /><span><b>Today, 3–5 pm</b><small>Open time slot</small></span></div><div className="hero-sticker">Less stress,<br /><em>more home.</em><span>✳</span></div></div><div className="hero-art-caption">GOOD HELP, RIGHT AROUND THE CORNER <span>↗</span></div></div>
+    </div></section>
+    <div className="trust-strip"><div><ShieldCheck size={19} /><span><b>People checked,</b> not just listed</span></div><span className="trust-separator" /><div><Check size={19} /><span><b>Prices upfront,</b> no awkward surprises</span></div><span className="trust-separator" /><div><Heart size={19} /><span><b>Local pros,</b> reviewed by your neighbours</span></div></div>
+    <section className="category-section page-section"><div className="section-heading"><div><div className="eyebrow eyebrow-muted">Find your kind of help</div><h2>What can we <em>sort out?</em></h2></div><Link href="/services" className="text-link">See all services <ArrowRight size={16} /></Link></div><div className="category-row">{categories.map((category) => { const Icon = iconByName[category.icon]; return <Link key={category.name} href={`/services?category=${encodeURIComponent(category.name)}`} className={`category-tile category-${category.color}`}><span className="category-icon"><Icon size={21} /></span><span>{category.name}</span><ChevronRight size={15} className="category-chevron" /></Link>; })}</div></section>
+    <section className="featured-section page-section"><div className="section-heading"><div><div className="eyebrow eyebrow-muted">Good people. Good work.</div><h2>Neighbourhood <em>favourites</em></h2><p className="section-subtitle">A few of the pros your neighbours call back.</p></div><Link href="/services" className="text-link">Browse all pros <ArrowRight size={16} /></Link></div><div className="service-grid">{serviceList.slice(0, 4).map((item: any) => <ServiceCard key={item.serviceKey || item.id} item={item} />)}</div></section>
+    <section id="how-it-works" className="how-section"><div className="how-inner"><div className="how-intro"><div className="eyebrow">Easy does it</div><h2>From “oh no”<br />to <em>all sorted.</em></h2><p>No calling around. No guessing games. Just the right person, at the right time.</p><Link href="/services" className="button button-light">Find your pro <ArrowRight size={16} /></Link></div><div className="steps-list"><div className="step-row"><span className="step-number">01</span><div><h3>Tell us what needs doing</h3><p>Search by job, browse by category, or start with the room that needs a little love.</p></div><span className="step-icon"><Search size={19} /></span></div><div className="step-row"><span className="step-number">02</span><div><h3>Choose the person who feels right</h3><p>Compare real reviews, clear prices and available times from verified local pros.</p></div><span className="step-icon"><BadgeCheck size={19} /></span></div><div className="step-row"><span className="step-number">03</span><div><h3>Book it. Breathe out.</h3><p>We'll keep you in the loop. Pay your pro in cash once the work is done.</p></div><span className="step-icon"><Check size={19} /></span></div></div></div></section>
+    <section className="provider-cta page-section"><div className="provider-cta-mark">✳</div><div><div className="eyebrow eyebrow-muted">For the people who know how</div><h2>Your skill deserves <em>good customers.</em></h2><p>Join a community of trusted professionals and find work that fits your schedule.</p></div><Link href="/apply" className="button button-dark">Become a provider <ArrowRight size={17} /></Link></section>
+  </SiteLayout>;
 }

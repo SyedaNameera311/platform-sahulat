@@ -1,0 +1,1 @@
+{"routes":[{"path":"/","title":"Sahulat — Home Services"},{"path":"/services","title":"Browse Services"},{"path":"/book/:key","title":"Book a Service"},{"path":"/apply","title":"Become a Provider"},{"path":"/dashboard","title":"My Bookings"},{"path":"/admin","title":"Sahulat Admin"}]}
