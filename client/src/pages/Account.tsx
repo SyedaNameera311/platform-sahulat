@@ -4,7 +4,6 @@ import { ArrowRight, BadgeCheck, CalendarDays, Check, Clock3, MapPin, ShieldChec
 import { toast } from "sonner";
 import { SiteLayout } from "@/components/SiteLayout";
 import { trpc } from "@/lib/trpc";
-import { startLogin } from "@/const";
 import { money } from "@shared/catalog";
 
 type Status = "pending" | "accepted" | "rejected" | "completed";
@@ -22,7 +21,7 @@ export default function Account() {
   const accept = trpc.marketplace.acceptBooking.useMutation({ onSuccess: async () => { toast.success("Booking accepted — the customer will see it as confirmed."); await invalidate(); }, onError: error => toast.error(error.message) });
   const complete = trpc.marketplace.completeBooking.useMutation({ onSuccess: async () => { toast.success("Job marked complete. Record payment with your customer."); await invalidate(); }, onError: error => toast.error(error.message) });
   if (authLoading) return <SiteLayout><div className="loading-state page-section">Checking your account…</div></SiteLayout>;
-  if (!user) return <SiteLayout><div className="login-page page-section"><span className="login-page-icon"><ShieldCheck /></span><h1>Your bookings, <em>all in one place.</em></h1><p>Sign in to request services, track confirmations and manage your professional profile.</p><button className="button button-dark" onClick={() => startLogin()}>Sign in with Sahulat <ArrowRight size={16} /></button></div></SiteLayout>;
+  if (!user) return <SiteLayout><div className="login-page page-section"><span className="login-page-icon"><ShieldCheck /></span><h1>Your bookings, <em>all in one place.</em></h1><p>Sign in to request services, track confirmations and manage your professional profile.</p><Link className="button button-dark" href="/login">Sign in with Sahulat <ArrowRight size={16} /></Link></div></SiteLayout>;
   const bookingRows = bookings || [];
   const jobRows = jobs || [];
   const activeRows = tab === "customer" ? bookingRows : jobRows;

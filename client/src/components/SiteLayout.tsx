@@ -1,7 +1,6 @@
 import { Link, useLocation } from "wouter";
 import { ArrowRight, BriefcaseBusiness, ChevronDown, Menu, ShieldCheck, X } from "lucide-react";
 import { useState } from "react";
-import { startLogin } from "@/const";
 import { trpc } from "@/lib/trpc";
 
 export function Mark({ compact = false }: { compact?: boolean }) {
@@ -26,7 +25,7 @@ export function SiteLayout({ children }: { children: React.ReactNode }) {
       <div className="header-inner"><Link href="/" className="brand-link" aria-label="Sahulat home"><Mark /></Link>
         <nav className="desktop-nav">{nav}</nav>
         <div className="header-actions">
-          {user ? <><Link href="/dashboard" className="header-dashboard"><BriefcaseBusiness size={16} /> My bookings</Link><div className="user-menu"><span className="user-avatar">{(user.name || "S").slice(0, 1).toUpperCase()}</span><button className="user-name" onClick={() => logout.mutate()} title="Sign out">{user.name?.split(" ")[0] || "Account"}<ChevronDown size={13} /></button></div></> : <button className="sign-in" onClick={() => startLogin()}>Sign in <ArrowRight size={15} /></button>}
+          {user ? <><Link href="/dashboard" className="header-dashboard"><BriefcaseBusiness size={16} /> My bookings</Link><div className="user-menu"><span className="user-avatar">{(user.name || "S").slice(0, 1).toUpperCase()}</span><button className="user-name" onClick={() => logout.mutate()} title="Sign out">{user.name?.split(" ")[0] || "Account"}<ChevronDown size={13} /></button></div></> : <Link href="/login" className="sign-in">Sign in <ArrowRight size={15} /></Link>}
           <button className="mobile-menu" aria-label={mobileOpen ? "Close menu" : "Open menu"} onClick={() => setMobileOpen(v => !v)}>{mobileOpen ? <X /> : <Menu />}</button>
         </div>
       </div>

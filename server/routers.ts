@@ -1,9 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { nanoid } from "nanoid";
 import { z } from "zod";
-import { COOKIE_NAME } from "@shared/const";
 import { starterServices } from "../shared/catalog";
-import { getSessionCookieOptions } from "./_core/cookies";
 import {
   createBooking, createListing, findListingByKey, getApplication, getApprovedApplicationByUserId,
   getCustomerBookings, getProviderBookings, listApplications, listBookings,
@@ -25,7 +23,7 @@ export const appRouter = router({
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
     logout: publicProcedure.mutation(({ ctx }) => {
-      ctx.res.clearCookie(COOKIE_NAME, { ...getSessionCookieOptions(ctx.req), maxAge: -1 });
+      ctx.res.clearCookie("sahulat_session", { maxAge: -1, httpOnly: true, secure: true, sameSite: "none", path: "/" });
       return { success: true } as const;
     }),
   }),

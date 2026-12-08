@@ -2,11 +2,11 @@ import "dotenv/config";
 import express from "express";
 import { createServer } from "http";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
-import { registerOAuthRoutes } from "./oauth";
 import { publicPlatformScript } from "./publicConfig";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
+import { ensureInitialAdmin, registerLocalAuthRoutes } from "./localAuth";
 
 async function startServer() {
   const app = express();
@@ -18,7 +18,12 @@ async function startServer() {
   app.get("/api/platform/config.js", (_req, res) => {
     res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript());
   });
-  registerOAuthRoutes(app);
+  registerLocalAuthRoutes(app);
+  try {
+    await ensureInitialAdmin();
+  } catch (error) {
+    console.error("[Auth] Initial admin bootstrap failed:", error instanceof Error ? error.message : "unknown");
+  }
   // tRPC API
   app.use(
     "/api/trpc",

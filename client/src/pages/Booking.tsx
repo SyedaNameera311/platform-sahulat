@@ -4,7 +4,6 @@ import { ArrowLeft, BadgeCheck, CalendarDays, Check, Clock3, CreditCard, LockKey
 import { toast } from "sonner";
 import { SiteLayout } from "@/components/SiteLayout";
 import { trpc } from "@/lib/trpc";
-import { startLogin } from "@/const";
 import { money, starterServices } from "@shared/catalog";
 
 export default function Booking() {
@@ -23,7 +22,7 @@ export default function Booking() {
   const minDate = new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 16);
   if (isLoading && !service) return <SiteLayout><div className="loading-state page-section">Loading service details…</div></SiteLayout>;
   if (!service) return <SiteLayout><div className="empty-state page-section"><h2>That service isn't available</h2><p>Try browsing our other trusted local professionals.</p><button className="button button-dark" onClick={() => setLocation("/services")}>Browse services</button></div></SiteLayout>;
-  const submit = (event: React.FormEvent) => { event.preventDefault(); if (!user) { toast.info("Sign in to confirm your booking."); startLogin(); return; } createBooking.mutate({ serviceKey: params.key, scheduledFor: dateTime, address, notes, paymentMethod: "cash" }); };
+  const submit = (event: React.FormEvent) => { event.preventDefault(); if (!user) { toast.info("Sign in to confirm your booking."); window.location.assign("/login"); return; } createBooking.mutate({ serviceKey: params.key, scheduledFor: dateTime, address, notes, paymentMethod: "cash" }); };
   return <SiteLayout><div className="booking-page page-section"><button className="back-link" onClick={() => setLocation("/services")}><ArrowLeft size={16} /> Back to services</button><div className="booking-layout"><div className="booking-main"><div className="eyebrow eyebrow-muted">Almost there</div><h1>Let's get this <em>sorted.</em></h1><p className="booking-intro">A few details and we’ll send your request to {service.provider}.</p>
       <form className="booking-form" onSubmit={submit}><div className="form-section"><div className="form-section-title"><span className="form-step">1</span><div><h2>When works for you?</h2><p>Pick a day and time that suits your schedule.</p></div></div><label className="field-label">Preferred date & time<input className="form-input" type="datetime-local" required min={minDate} value={dateTime} onChange={e => setDateTime(e.target.value)} /></label><div className="helper-note"><CalendarDays size={15} /> Your pro will confirm the time before the booking is final.</div></div>
         <div className="form-section"><div className="form-section-title"><span className="form-step">2</span><div><h2>Where should they go?</h2><p>Share the address where the work needs doing.</p></div></div><label className="field-label">Service address<textarea className="form-input form-textarea" required minLength={8} maxLength={1000} placeholder="House / apartment, street, area and a helpful landmark" value={address} onChange={e => setAddress(e.target.value)} /></label><label className="field-label">Anything helpful to know? <span className="optional">Optional</span><textarea className="form-input form-textarea notes-area" maxLength={2000} placeholder="Tell your pro about the job, access or parking…" value={notes} onChange={e => setNotes(e.target.value)} /></label></div>

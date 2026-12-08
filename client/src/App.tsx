@@ -10,6 +10,7 @@ import ProviderApply from "./pages/ProviderApply";
 import Account from "./pages/Account";
 import Admin from "./pages/Admin";
 import NotFound from "./pages/NotFound";
+import AuthPage from "./pages/AuthPage";
 
 function Router() {
   return <Switch>
@@ -19,6 +20,10 @@ function Router() {
     <Route path="/apply" component={ProviderApply} />
     <Route path="/dashboard" component={Account} />
     <Route path="/admin" component={Admin} />
+    <Route path="/login" component={AuthPage} />
+    <Route path="/signup" component={AuthPage} />
+    <Route path="/forgot-password" component={AuthPage} />
+    <Route path="/reset-password" component={AuthPage} />
     <Route path="/404" component={NotFound} />
     <Route component={NotFound} />
   </Switch>;
