@@ -4,6 +4,7 @@ import type { Express, Request, Response } from "express";
 import { MongoClient, ObjectId } from "mongodb";
 import nodemailer, { type Transporter } from "nodemailer";
 import { parse as parseCookies } from "cookie";
+import type { User } from "../../drizzle/schema";
 import * as db from "../db";
 import { getSessionCookieOptions } from "./cookies";
 
@@ -24,10 +25,16 @@ type Account = {
   email: string;
   name: string;
   passwordHash: string;
-  role: "user" | "admin";
+  role: "user" | "provider" | "admin";
+  approvalStatus?: "pending" | "approved" | "rejected";
   createdAt: Date;
   updatedAt: Date;
   resetRequestedAt?: Date;
+};
+
+export type LocalAuthenticatedUser = User & {
+  accountType: "user" | "provider" | "admin";
+  approvalStatus: "approved";
 };
 
 let mongoClient: MongoClient | undefined;
@@ -91,14 +98,21 @@ function verifySession(token: string): string | null {
   } catch { return null; }
 }
 
-export async function authenticateLocalRequest(req: Request) {
+export async function authenticateLocalRequest(req: Request): Promise<LocalAuthenticatedUser | null> {
   let token = parseCookies(req.headers.cookie ?? "")[COOKIE];
   const authHeader = req.headers.authorization;
   if (!token && authHeader?.startsWith("Bearer ")) token = authHeader.slice(7);
   if (!token) return null;
   const openId = verifySession(token);
   if (!openId) return null;
-  return db.getUserByOpenId(openId) ?? null;
+  if (!openId.startsWith("local:")) return null;
+  const id = openId.slice("local:".length);
+  if (!ObjectId.isValid(id)) return null;
+  const account = await (await accounts()).findOne({ _id: new ObjectId(id) });
+  if (!account || (account.role !== "admin" && account.approvalStatus !== "approved")) return null;
+  const user = await db.getUserByOpenId(openId);
+  if (!user) return null;
+  return { ...user, accountType: account.role, approvalStatus: "approved" };
 }
 
 async function hashPassword(password: string) {
@@ -117,7 +131,7 @@ async function verifyPassword(password: string, stored: string) {
 async function upsertAccountMirror(account: Account) {
   if (!account._id) throw new Error("Account identifier missing");
   const openId = `local:${account._id.toHexString()}`;
-  await db.upsertUser({ openId, name: account.name, email: account.email, loginMethod: "email-password", role: account.role, lastSignedIn: new Date() });
+  await db.upsertUser({ openId, name: account.name, email: account.email, loginMethod: "email-password", role: account.role === "admin" ? "admin" : "user", lastSignedIn: new Date() });
   const user = await db.getUserByOpenId(openId);
   if (!user) throw new Error("Account profile synchronization failed");
   return { user, token: signSession(openId) };
@@ -140,13 +154,47 @@ export async function ensureInitialAdmin() {
     const initialPassword = config("ADMIN_INITIAL_PASSWORD");
     if (!validPassword(initialPassword)) throw new Error("Initial admin password must be at least 12 characters");
     const now = new Date();
-    const result = await collection.insertOne({ email, name: "Sahulat Admin", passwordHash: await hashPassword(initialPassword), role: "admin", createdAt: now, updatedAt: now });
+    const result = await collection.insertOne({ email, name: "Sahulat Admin", passwordHash: await hashPassword(initialPassword), role: "admin", approvalStatus: "approved", createdAt: now, updatedAt: now });
     account = await collection.findOne({ _id: result.insertedId });
   } else if (account.role !== "admin") {
-    await collection.updateOne({ _id: account._id }, { $set: { role: "admin", updatedAt: new Date() } });
+    throw new Error("Configured administrator email is already registered as a non-admin account; resolve this account before bootstrapping admin access.");
+  } else if (account.approvalStatus !== "approved") {
+    await collection.updateOne({ _id: account._id }, { $set: { approvalStatus: "approved", updatedAt: new Date() } });
     account = await collection.findOne({ _id: account._id });
   }
+  await collection.updateMany({ role: { $in: ["user", "provider"] }, approvalStatus: { $exists: false } }, { $set: { approvalStatus: "pending", updatedAt: new Date() } });
   if (account) await upsertAccountMirror(account);
+}
+
+export async function notifyAdmin(subject: string, html: string, text: string) {
+  const email = process.env.ADMIN_EMAIL?.trim();
+  if (!email) return;
+  try { await sendTransactionalMail(email, subject, html, text); }
+  catch (error) { console.error("[Mail] Admin notification failed:", error instanceof Error ? error.message : "unknown"); }
+}
+
+export async function listPendingAccounts() {
+  const rows = await (await accounts()).find(
+    { role: { $in: ["user", "provider"] }, $or: [{ approvalStatus: "pending" }, { approvalStatus: { $exists: false } }] },
+    { projection: { name: 1, email: 1, role: 1, createdAt: 1 } },
+  ).sort({ createdAt: -1 }).limit(200).toArray();
+  return rows.map(account => ({ id: account._id!.toHexString(), name: account.name, email: account.email, role: account.role, createdAt: account.createdAt }));
+}
+
+export async function reviewLocalAccount(id: string, decision: "approved" | "rejected") {
+  if (!ObjectId.isValid(id)) throw new Error("Invalid account identifier.");
+  const collection = await accounts();
+  const account = await collection.findOneAndUpdate(
+    { _id: new ObjectId(id), role: { $in: ["user", "provider"] }, $or: [{ approvalStatus: "pending" }, { approvalStatus: { $exists: false } }] },
+    { $set: { approvalStatus: decision, approvalReviewedAt: new Date(), updatedAt: new Date() } },
+    { returnDocument: "after" },
+  );
+  if (!account) throw new Error("This account is no longer awaiting review.");
+  if (decision === "approved") {
+    await upsertAccountMirror(account);
+    void sendTransactionalMail(account.email, "Your Sahulat account is approved", `<p>Your Sahulat ${escapeHtml(account.role)} account has been approved. You can now sign in.</p><p><a href="https://platform-sahulat.vercel.app/login">Sign in to Sahulat</a></p>`, "Your Sahulat account has been approved. You can now sign in at https://platform-sahulat.vercel.app/login.").catch(error => console.error("[Mail] Approval notification failed:", error instanceof Error ? error.message : "unknown"));
+  }
+  return { id: account._id!.toHexString(), name: account.name, email: account.email, role: account.role, approvalStatus: decision };
 }
 
 const authLimiter = new Map<string, { count: number; expires: number }>();
@@ -164,18 +212,15 @@ export function registerLocalAuthRoutes(app: Express) {
     try {
       if (!allowed(req, "register", 5)) return res.status(429).json({ error: "Too many attempts. Try again in a minute." });
       const { name, email: rawEmail, password } = req.body || {};
+      const requestedRole = req.body?.role ?? "user";
       const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
-      if (typeof name !== "string" || name.trim().length < 2 || name.length > 160 || !validEmail(email) || !validPassword(password)) return res.status(400).json({ error: "Enter your name, a valid email and a password of at least 12 characters." });
+      if ((requestedRole !== "user" && requestedRole !== "provider") || typeof name !== "string" || name.trim().length < 2 || name.length > 160 || !validEmail(email) || !validPassword(password)) return res.status(400).json({ error: "Choose a user or provider account, enter your name and a valid email, and use a password of at least 12 characters." });
       const collection = await accounts();
-      const result = await collection.updateOne({ email }, { $setOnInsert: { email, name: name.trim(), passwordHash: await hashPassword(password), role: "user", createdAt: new Date(), updatedAt: new Date() } }, { upsert: true });
+      const result = await collection.updateOne({ email }, { $setOnInsert: { email, name: name.trim(), passwordHash: await hashPassword(password), role: requestedRole, approvalStatus: "pending", createdAt: new Date(), updatedAt: new Date() } }, { upsert: true });
       if (!result.upsertedId) return res.status(409).json({ error: "An account with that email already exists." });
-      const account = await collection.findOne({ _id: result.upsertedId });
-      if (!account?._id) throw new Error("Could not load new account");
-      const { user, token } = await upsertAccountMirror(account as Account & { _id: ObjectId });
-      setSession(res, token, req);
-      const adminEmail = process.env.ADMIN_EMAIL;
-      if (adminEmail) void sendTransactionalMail(adminEmail, "New Sahulat account", `<p>A new Sahulat account was created for ${escapeHtml(email)}.</p>`, `A new Sahulat account was created for ${email}.`).catch(error => console.error("[Mail] Admin signup notification failed:", error instanceof Error ? error.message : "unknown"));
-      res.status(201).json({ user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+      const roleLabel = requestedRole === "provider" ? "provider" : "user";
+      void notifyAdmin(`Sahulat ${roleLabel} awaiting approval`, `<p>A new ${roleLabel} account is awaiting your approval: ${escapeHtml(name.trim())} (${escapeHtml(email)}).</p><p><a href="https://platform-sahulat.vercel.app/admin">Review pending accounts</a></p>`, `A new ${roleLabel} account is awaiting your approval: ${name.trim()} (${email}). Review it at https://platform-sahulat.vercel.app/admin.`);
+      res.status(201).json({ pendingApproval: true, role: requestedRole, message: "Your account request is pending admin approval. We’ll notify you when you can sign in." });
     } catch (error) {
       console.error("[Auth] Registration failed:", error instanceof Error ? error.message : "unknown");
       res.status(500).json({ error: "We couldn't create your account. Check server configuration and try again." });
@@ -186,17 +231,21 @@ export function registerLocalAuthRoutes(app: Express) {
     try {
       if (!allowed(req, "login", 10)) return res.status(429).json({ error: "Too many attempts. Try again in a minute." });
       const rawEmail = req.body?.email;
+      const requestedRole = req.body?.role ?? "user";
       const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
       const password = req.body?.password;
-      if (!validEmail(email) || typeof password !== "string" || password.length > 200) return res.status(400).json({ error: "Enter a valid email and password." });
+      if (!validEmail(email) || typeof password !== "string" || password.length > 200 || !["user", "provider", "admin"].includes(requestedRole)) return res.status(400).json({ error: "Choose an account type and enter a valid email and password." });
       const collection = await accounts();
       const account = await collection.findOne({ email });
       if (!account || !(await verifyPassword(password, account.passwordHash))) return res.status(401).json({ error: "Email or password is incorrect." });
+      if (account.role !== requestedRole) return res.status(403).json({ error: "This email is registered as a different account type. Choose the matching sign-in option." });
+      if (account.role !== "admin" && account.approvalStatus !== "approved" && account.approvalStatus !== "rejected") return res.status(403).json({ error: "Your account is awaiting admin approval. We’ll notify you when it is ready." });
+      if (account.role !== "admin" && account.approvalStatus === "rejected") return res.status(403).json({ error: "This account request was not approved. Contact Sahulat support if you need help." });
       await collection.updateOne({ _id: account._id }, { $set: { updatedAt: new Date() } });
       if (!account._id) throw new Error("Account identifier missing");
       const { user, token } = await upsertAccountMirror(account as Account & { _id: ObjectId });
       setSession(res, token, req);
-      res.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+      res.json({ user: { id: user.id, name: user.name, email: user.email, role: account.role, accountType: account.role } });
     } catch (error) {
       console.error("[Auth] Login failed:", error instanceof Error ? error.message : "unknown");
       res.status(500).json({ error: "Sign-in is temporarily unavailable." });
@@ -214,8 +263,10 @@ export function registerLocalAuthRoutes(app: Express) {
       if (!allowed(req, "reset", 5)) return res.status(429).json({ error: "Too many requests. Wait a minute and try again." });
       const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
       if (!validEmail(email)) return res.status(200).json(generic);
+      const requestedRole = req.body?.role ?? "user";
+      if (requestedRole !== "user" && requestedRole !== "provider") return res.status(200).json(generic);
       const collection = await accounts();
-      const account = await collection.findOne({ email });
+      const account = await collection.findOne({ email, role: requestedRole });
       const now = Date.now();
       if (!account || (account.resetRequestedAt && now - account.resetRequestedAt.getTime() < RESET_COOLDOWN_MS)) return res.status(200).json(generic);
       const rawToken = randomBytes(32).toString("base64url");

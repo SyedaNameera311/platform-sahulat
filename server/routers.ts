@@ -8,6 +8,7 @@ import {
   listListings, providerTransitionBooking, reviewBooking, setApplicationStatus, setPaymentStatus,
   submitProviderApplication, toggleListing,
 } from "./db";
+import { listPendingAccounts, notifyAdmin, reviewLocalAccount } from "./_core/localAuth";
 import { systemRouter } from "./_core/systemRouter";
 import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
 
@@ -32,9 +33,16 @@ export const appRouter = router({
       const rows = await listListings(false);
       return [...starterServices, ...rows];
     }),
-    myBookings: protectedProcedure.query(({ ctx }) => getCustomerBookings(ctx.user.id)),
-    myApplication: protectedProcedure.query(({ ctx }) => getApplication(ctx.user.id)),
+    myBookings: protectedProcedure.query(({ ctx }) => {
+      if (ctx.user.accountType !== "user") throw new TRPCError({ code: "FORBIDDEN", message: "This area is for customer accounts." });
+      return getCustomerBookings(ctx.user.id);
+    }),
+    myApplication: protectedProcedure.query(({ ctx }) => {
+      if (ctx.user.accountType !== "provider") throw new TRPCError({ code: "FORBIDDEN", message: "Provider accounts only." });
+      return getApplication(ctx.user.id);
+    }),
     providerBookings: protectedProcedure.query(async ({ ctx }) => {
+      if (ctx.user.accountType !== "provider") throw new TRPCError({ code: "FORBIDDEN", message: "Provider accounts only." });
       const app = await getApplication(ctx.user.id);
       if (!app || app.status !== "approved") return [];
       return getProviderBookings(ctx.user.id);
@@ -44,6 +52,7 @@ export const appRouter = router({
       address: z.string().trim().min(8).max(1000), notes: z.string().trim().max(2000).default(""),
       paymentMethod: z.enum(["cash", "online"]).default("cash"),
     })).mutation(async ({ ctx, input }) => {
+      if (ctx.user.accountType !== "user") throw new TRPCError({ code: "FORBIDDEN", message: "Only customer accounts can request a booking." });
       if (input.paymentMethod === "online") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Online payments are not connected yet. Choose cash after service." });
       const dynamic = await findListingByKey(input.serviceKey);
       const service = dynamic ?? starterServices.find(item => item.id === input.serviceKey);
@@ -55,21 +64,25 @@ export const appRouter = router({
         scheduledFor: input.scheduledFor, address: input.address, notes: input.notes,
         status: "pending", paymentMethod: "cash", paymentStatus: "due",
       });
+      void notifyAdmin("Sahulat job awaiting review", `<p>A new job request ${booking.reference} for ${service.title} was submitted and needs admin review.</p><p><a href="https://platform-sahulat.vercel.app/admin">Review booking requests</a></p>`, `New job request ${booking.reference} for ${service.title} needs review: https://platform-sahulat.vercel.app/admin.`);
       return booking;
     }),
-    applyAsProvider: protectedProcedure.input(applicationInput).mutation(({ ctx, input }) => submitProviderApplication({ ...input, userId: ctx.user.id, status: "pending" })),
-    acceptBooking: protectedProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
-      const app = await getApplication(ctx.user.id);
-      if (!app || app.status !== "approved") throw new TRPCError({ code: "FORBIDDEN", message: "Only approved providers can manage bookings." });
-      return providerTransitionBooking(input.id, ctx.user.id, "accepted");
+    applyAsProvider: protectedProcedure.input(applicationInput).mutation(async ({ ctx, input }) => {
+      if (ctx.user.accountType !== "provider") throw new TRPCError({ code: "FORBIDDEN", message: "Create a provider account to apply." });
+      const application = await submitProviderApplication({ ...input, userId: ctx.user.id, status: "pending" });
+      void notifyAdmin("Sahulat provider application awaiting review", `<p>${input.name} submitted a provider application for ${input.category} in ${input.city}.</p><p><a href="https://platform-sahulat.vercel.app/admin">Review provider applications</a></p>`, `${input.name} submitted a provider application for ${input.category} in ${input.city}. Review: https://platform-sahulat.vercel.app/admin.`);
+      return application;
     }),
     completeBooking: protectedProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+      if (ctx.user.accountType !== "provider") throw new TRPCError({ code: "FORBIDDEN", message: "Provider accounts only." });
       const app = await getApplication(ctx.user.id);
       if (!app || app.status !== "approved") throw new TRPCError({ code: "FORBIDDEN", message: "Only approved providers can manage bookings." });
       return providerTransitionBooking(input.id, ctx.user.id, "completed");
     }),
   }),
   admin: router({
+    pendingAccounts: adminProcedure.query(() => listPendingAccounts()),
+    reviewAccount: adminProcedure.input(z.object({ id: z.string().min(1), decision: z.enum(["approved", "rejected"]) })).mutation(({ input }) => reviewLocalAccount(input.id, input.decision)),
     applications: adminProcedure.query(() => listApplications()),
     bookings: adminProcedure.query(() => listBookings()),
     listings: adminProcedure.query(() => listListings(true)),

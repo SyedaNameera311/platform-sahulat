@@ -1,17 +1,16 @@
 import type { CreateExpressContextOptions } from "@trpc/server/adapters/express";
-import type { User } from "../../drizzle/schema";
-import { authenticateLocalRequest } from "./localAuth";
+import { authenticateLocalRequest, type LocalAuthenticatedUser } from "./localAuth";
 
 export type TrpcContext = {
   req: CreateExpressContextOptions["req"];
   res: CreateExpressContextOptions["res"];
-  user: User | null;
+  user: LocalAuthenticatedUser | null;
 };
 
 export async function createContext(
   opts: CreateExpressContextOptions
 ): Promise<TrpcContext> {
-  let user: User | null = null;
+  let user: LocalAuthenticatedUser | null = null;
 
   try {
     user = (await authenticateLocalRequest(opts.req)) ?? null;
